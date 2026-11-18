@@ -53,3 +53,7 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# ===== 项目资料目录（仅本机保存，不入库）=====
+/资料/*
+!/资料/README.md
