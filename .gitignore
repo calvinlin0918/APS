@@ -1,0 +1,55 @@
+# ===== 依赖与构建产物 =====
+node_modules/
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+dist/
+build/
+*.egg-info/
+
+# ===== 敏感配置（绝不入库）=====
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+config.local.*
+secrets.*
+
+# ===== 数据库文件（要求：数据只留开发设备）=====
+*.db
+*.sqlite
+*.sqlite3
+*.mdb
+*.bak
+*.dump
+
+# ===== 图纸与二进制大文件 =====
+*.pdf
+*.dwg
+*.dxf
+*.step
+*.stp
+*.igs
+*.iges
+*.zip
+*.rar
+*.7z
+
+# ===== 日志与临时文件 =====
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+~$*
+
+# ===== 系统与编辑器 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
