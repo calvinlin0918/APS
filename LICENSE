@@ -1,21 +1,24 @@
-MIT License
+版权所有 (c) 2026 calvinlin0918，保留所有权利。
+Copyright (c) 2026 calvinlin0918. All rights reserved.
 
-Copyright (c) 2026 calvinlin0918
+本项目为专有软件（Proprietary Software），仅供版权所有者及其书面授权的
+内部人员使用。未经版权所有者事先书面许可，任何个人或组织不得实施下列
+行为：
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. 复制、传播、公开或转载本项目的全部或部分源代码；
+2. 修改、改编、翻译本项目，或基于本项目创作衍生作品；
+3. 将本项目或其衍生作品用于商业用途，或再许可、出售、转让、出借给第三方；
+4. 移除、遮蔽或修改本文件及源代码中的任何版权声明或权属标识。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This software is proprietary and confidential. No part of this software,
+including its source code and documentation, may be copied, reproduced,
+modified, adapted, translated, distributed, sublicensed, sold, or
+transferred to any third party without the prior written permission of the
+copyright holder.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
