@@ -26,6 +26,11 @@ export const SRC_API_BASE = process.env.SRC_API_BASE || localCfg.srcApiBase || '
 export const SRC_API_KEY = process.env.SRC_API_KEY || localCfg.srcApiKey || '';
 export const apiReady = () => Boolean(SRC_API_BASE && SRC_API_KEY);
 
+// 工艺电子册开放接口（待对方上线后启用；未配置时读本地库）
+export const CRAFT_API_BASE = process.env.CRAFT_API_BASE || localCfg.craftApiBase || '';
+export const CRAFT_API_KEY = process.env.CRAFT_API_KEY || localCfg.craftApiKey || '';
+export const craftApiReady = () => Boolean(CRAFT_API_BASE && CRAFT_API_KEY);
+
 export const PORT = Number(process.env.PORT || 8200);
 export const HOST = process.env.HOST || '0.0.0.0';
 export const CLIENT_DIST = path.join(PROJECT, 'client', 'dist');

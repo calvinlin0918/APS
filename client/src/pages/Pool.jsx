@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Table, Tag, Space, Select, Input, Drawer, Descriptions, Alert, Empty, message } from 'antd'
 import { get } from '../api.js'
 
-const REASONS = ['缺工艺', '缺设备功能', '缺工期', '无机台可用', '零件号无法解析']
+const REASONS = ['无 CNC 工序', '缺设备功能', '缺工期', '无机台可用', '零件号无法解析']
 
 export default function Pool() {
   const [rows, setRows] = useState([])
@@ -63,7 +63,7 @@ export default function Pool() {
     <>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message={`订单池共 ${rows.length} 行。口径：下单数量 − max(系统完工数, 报工良品数) > 0，且能匹配到工艺。阻断原因统计：${Object.entries(stats).map(([k, v]) => `${k} ${v}`).join(' · ') || '无'}`}
+        message={`订单池共 ${rows.length} 行。口径：下单数量 − max(系统完工数, 报工良品数) > 0，零件须在零件库且工艺册里有「数控加工」工序。阻断统计：${Object.entries(stats).map(([k, v]) => `${k} ${v}`).join(' · ') || '无'}`}
       />
       <Space style={{ marginBottom: 12 }}>
         <Select

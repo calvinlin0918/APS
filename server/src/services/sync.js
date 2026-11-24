@@ -104,9 +104,11 @@ function buildCraftMapping() {
   const bizParts = src.parts().prepare('SELECT part_no, drawing_no FROM part').all();
 
   const byDrawing = new Map();
+  const bizPartNos = new Set();     // 规则：零件必须已存在于零件管理系统零件库，才允许导入
   for (const p of bizParts) {
     const p7 = partNo7(p.part_no);
     if (!p7) continue;
+    bizPartNos.add(p7);
     const d = String(p.drawing_no || '').replace(/\s/g, '').toUpperCase();
     if (d) byDrawing.set(d, p7);
   }
@@ -126,10 +128,11 @@ function buildCraftMapping() {
 
     let hit = null;
     if (drawing && byDrawing.has(drawing)) hit = { p7: byDrawing.get(drawing), by: 'drawing' };
-    else if (p7self) hit = { p7: p7self, by: 'prefix' };
+    else if (p7self && bizPartNos.has(p7self)) hit = { p7: p7self, by: 'prefix' };
 
+    // 零件不在零件库 → 不导入（即使工艺册里有）
     if (hit) mapped.push({ ...cp, part_no7: hit.p7, by: hit.by });
-    else unmapped.push(cp.part_no);
+    else unmapped.push({ part_no: cp.part_no, reason: p7self && !bizPartNos.has(p7self) ? '零件不在零件库' : '未匹配' });
   }
   return { mapped, unmapped };
 }
@@ -147,12 +150,22 @@ export function syncCraft() {
     db.prepare('DELETE FROM aps_craft_part').run();
     db.prepare('DELETE FROM aps_craft_op').run();
 
-    let opTotal = 0, opBadFunc = 0, noOps = [];
+    let opTotal = 0, opBadFunc = 0, filtered = 0; const noOps = [];
     for (const m of mapped) {
       db.prepare('INSERT OR REPLACE INTO aps_craft_part(part_no7, craft_part_id, craft_part_no, matched_by) VALUES (?,?,?,?)')
         .run(m.part_no7, m.id, m.part_no, m.by);
 
-      const ops = opStmt.all(m.id);
+      // 只排"数控加工"工序：其余（氧化/喷砂/镭雕/点胶等）当前无本厂产能，不参与排产
+      const allOps = opStmt.all(m.id);
+      const seenSeq = new Set();
+      const ops = allOps.filter((op) => {
+        const name = String(op.op_type || '');
+        if (!/CNC|数控/i.test(name)) return false;
+        if (seenSeq.has(op.seq)) return false;   // 工艺册里有重复工序行，按 seq 去重
+        seenSeq.add(op.seq);
+        return true;
+      });
+      filtered += allOps.length - ops.length;
       if (!ops.length) { noOps.push(m.part_no7); continue; }
 
       for (const op of ops) {
@@ -166,12 +179,15 @@ export function syncCraft() {
         opTotal++;
       }
     }
-    return { parts: mapped.length, opTotal, opBadFunc, noOps, unmapped };
+    return { parts: mapped.length, opTotal, opBadFunc, filtered, noOps, unmapped };
   });
 
   const res = run();
   log('craft', 'craft.db', res.parts, res.parts, res.unmapped.length,
-    [res.unmapped.length ? `未匹配零件 ${res.unmapped.length} 个` : '', res.noOps.length ? `无工序 ${res.noOps.length} 个` : '', res.opBadFunc ? `功能无法解析工序 ${res.opBadFunc} 条` : ''].filter(Boolean).join('; '));
+    [res.unmapped.length ? `未导入零件 ${res.unmapped.length} 个` : '',
+     `非 CNC 工序已过滤 ${res.filtered} 条`,
+     res.noOps.length ? `无 CNC 工序零件 ${res.noOps.length} 个` : '',
+     res.opBadFunc ? `CNC 工序缺设备功能 ${res.opBadFunc} 条` : ''].filter(Boolean).join('; '));
   return res;
 }
 
@@ -232,10 +248,11 @@ export function syncPool() {
       const blocks = [];
       const ops = opsByPart.get(p7) || [];
       if (!p7) blocks.push('零件号无法解析');
-      else if (!ops.length) blocks.push('缺工艺');
-      else {
-        if (ops.some((x) => !x.func_ok)) blocks.push('缺设备功能');
-        const usable = ops.every((x) => x.func_ok && machines.some((m) => {
+      else if (!ops.length) blocks.push('无 CNC 工序');
+      else if (ops.some((x) => !x.func_ok)) {
+        blocks.push('缺设备功能');            // 先要求工艺侧补齐设备功能，再判机台
+      } else {
+        const usable = ops.every((x) => machines.some((m) => {
           const alts = x.func_norm ? x.func_norm.split('|').map((g) => g.split('+').map(Number)) : null;
           return funcMatch(alts, m.axes);
         }));
