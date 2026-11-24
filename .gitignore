@@ -7,3 +7,4 @@ server/data/*.db-shm
 *.log
 临时存放文件夹/*
 !临时存放文件夹/.gitkeep
+server/config.local.json

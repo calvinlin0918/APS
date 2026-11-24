@@ -43,6 +43,7 @@
 ```
 
 - 源库路径在 `server/src/config.js`，换机器时用环境变量 `SRC_PARTS_DB` / `SRC_CRAFT_DB` 覆盖，不要写死
+- 零件管理系统开放接口：在 `server/config.local.json` 配 `srcApiBase` 与 `srcApiKey`（该文件已 gitignore，密钥不入库）；未配置时自动回落直连数据库
 - 本系统库：`server/data/aps.db`（已 gitignore，不入库）
 - 前端改动后执行「构建部署.bat」，或 `cd client && npm run build`
 

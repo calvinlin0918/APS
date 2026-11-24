@@ -27,12 +27,14 @@ app.listen(PORT, HOST, () => {
   console.log(`APS 服务已启动  http://127.0.0.1:${PORT}`);
   console.log(`源库  ${sourceInfo().parts}`);
   console.log(`      ${sourceInfo().craft}`);
-  try {
-    const r = syncAll();
-    console.log(`[sync] 机台 ${r.machines.ok}/${r.machines.total} · 工艺零件 ${r.craft.parts}（工序 ${r.craft.opTotal}）· 订单池 ${r.pool.ok}/${r.pool.total} 可排`);
-  } catch (e) {
-    console.warn(`[sync] 首次同步失败：${e.message}（可在页面点「同步」重试）`);
-  }
+  (async () => {
+    try {
+      const r = await syncAll();
+      console.log(`[sync] 机台 ${r.machines.ok}/${r.machines.total}（${r.machines.source}）· 工艺零件 ${r.craft.parts}（工序 ${r.craft.opTotal}）· 订单池 ${r.pool.ok}/${r.pool.total} 可排`);
+    } catch (e) {
+      console.warn(`[sync] 首次同步失败：${e.message}（可在页面点「同步」重试）`);
+    }
+  })();
 });
 
 process.on('SIGINT', () => { db.close(); process.exit(0); });

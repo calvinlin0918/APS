@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Table, Switch, Modal, Input, Tag, Space, message, Alert } from 'antd'
+import { Table, Switch, Modal, Input, Tag, Space, message, Alert, Progress } from 'antd'
 import { get, put } from '../api.js'
 
 export default function Machines({ onChanged }) {
@@ -36,6 +36,12 @@ export default function Machines({ onChanged }) {
     {
       title: '当前在产', dataIndex: 'current_part', width: 200,
       render: (v, r) => (v ? <span>{v} <span style={{ color: '#8b95a4' }}>{r.current_order}</span></span> : <span style={{ color: '#8b95a4' }}>空闲</span>),
+    },
+    {
+      title: '在产进度', width: 150,
+      render: (_, r) => (r.progress_pct != null
+        ? <Progress percent={Math.min(100, Math.round(r.progress_pct))} size="small" />
+        : <span style={{ color: '#8b95a4' }}>—</span>),
     },
     { title: '参与排产', dataIndex: 'in_service', width: 110, render: (v, r) => <Switch checked={!!v} onChange={(c) => toggle(r, c)} /> },
     { title: '屏蔽原因', dataIndex: 'block_reason', render: (v) => (v ? <Tag color="red">{v}</Tag> : '—') },

@@ -1,5 +1,7 @@
 import { db } from '../db.js';
 import * as src from '../source/conn.js';
+import { apiReady } from '../config.js';
+import { getMachines } from '../source/api.js';
 import { partNo7, splitSerial, parseFunc, funcKey, machineAxes, funcMatch } from './normalize.js';
 
 const nowISO = () => {
@@ -10,22 +12,61 @@ const nowISO = () => {
 
 function upsertMachine(m) {
   db.prepare(`
-    INSERT INTO aps_machine (serial_no, alias, machine_func, func_norm, current_part, current_order, sort_order, synced_at)
-    VALUES (@serial_no, @alias, @machine_func, @func_norm, @current_part, @current_order, @sort_order, @synced_at)
+    INSERT INTO aps_machine (serial_no, alias, machine_func, func_norm, current_part, current_order,
+                             sort_order, status, on_time, order_qty, good_qty, progress_pct, synced_at)
+    VALUES (@serial_no, @alias, @machine_func, @func_norm, @current_part, @current_order,
+            @sort_order, @status, @on_time, @order_qty, @good_qty, @progress_pct, @synced_at)
     ON CONFLICT(serial_no) DO UPDATE SET
       alias=excluded.alias, machine_func=excluded.machine_func, func_norm=excluded.func_norm,
       current_part=excluded.current_part, current_order=excluded.current_order,
-      sort_order=excluded.sort_order, synced_at=excluded.synced_at
+      sort_order=excluded.sort_order, status=excluded.status, on_time=excluded.on_time,
+      order_qty=excluded.order_qty, good_qty=excluded.good_qty, progress_pct=excluded.progress_pct,
+      synced_at=excluded.synced_at
   `).run(m);
 }
 
-export function syncMachines() {
-  const rows = src.parts().prepare(
-    'SELECT serial_no, machine_func, current_part_no, current_order_seq, sort_order FROM machine ORDER BY sort_order'
-  ).all();
+export async function syncMachines() {
+  // 优先用开放接口（含状态与在产进度），未配置或失败时回落直连数据库
+  let rows = [];
+  let source = 'api';
+  if (apiReady()) {
+    try {
+      const items = await getMachines();
+      rows = items.map((i, idx) => ({
+        serial_no: i.serial_no,
+        machine_func: i.machine_func,
+        current_part: i.part_no || null,
+        current_order: i.order_seq || null,
+        sort_order: idx + 1,
+        status: i.status || null,
+        on_time: i.on_time || null,
+        order_qty: i.order_qty ?? null,
+        good_qty: i.good_qty ?? null,
+        progress_pct: i.progress_pct ?? null,
+      }));
+    } catch (e) {
+      source = 'db';
+      rows = [];
+    }
+  } else {
+    source = 'db';
+  }
+
+  if (!rows.length && source === 'db') {
+    rows = src.parts().prepare(
+      'SELECT serial_no, machine_func, current_part_no, current_order_seq, sort_order FROM machine ORDER BY sort_order'
+    ).all().map((r) => ({
+      serial_no: r.serial_no,
+      machine_func: r.machine_func,
+      current_part: r.current_part_no || null,
+      current_order: r.current_order_seq || null,
+      sort_order: r.sort_order || 0,
+    }));
+  }
 
   const run = db.transaction(() => {
-    let ok = 0, warn = [];
+    let ok = 0;
+    const warn = [];
     for (const r of rows) {
       const { serial, alias } = splitSerial(r.serial_no);
       if (!serial) continue;
@@ -36,18 +77,24 @@ export function syncMachines() {
         alias,
         machine_func: r.machine_func || null,
         func_norm: funcKey(alts),
-        current_part: r.current_part_no || null,
-        current_order: r.current_order_seq || null,
+        current_part: r.current_part || null,
+        current_order: r.current_order || null,
         sort_order: r.sort_order || 0,
+        status: r.status || null,
+        on_time: r.on_time || null,
+        order_qty: r.order_qty ?? null,
+        good_qty: r.good_qty ?? null,
+        progress_pct: r.progress_pct ?? null,
         synced_at: nowISO(),
       });
       ok++;
     }
-    return { total: rows.length, ok, warn };
+    return { total: rows.length, ok, warn, source };
   });
 
   const res = run();
-  log('machines', 'parts.db', res.total, res.ok, res.total - res.ok, res.warn.join('; '));
+  log('machines', res.source === 'api' ? 'open-api' : 'parts.db', res.total, res.ok, res.total - res.ok,
+    [res.source === 'api' ? '开放接口' : '直连数据库', ...res.warn].join('; '));
   return res;
 }
 
@@ -230,8 +277,8 @@ export function syncPool() {
   return res;
 }
 
-export function syncAll() {
-  return { machines: syncMachines(), craft: syncCraft(), pool: syncPool() };
+export async function syncAll() {
+  return { machines: await syncMachines(), craft: syncCraft(), pool: syncPool() };
 }
 
 function log(kind, source, total, ok, failed, detail) {

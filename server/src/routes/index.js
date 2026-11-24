@@ -122,12 +122,12 @@ api.put('/settings', (req, res) => {
   res.json(settings());
 });
 
-api.post('/sync', (req, res) => {
+api.post('/sync', async (req, res) => {
   const kind = req.body?.kind || 'all';
   src.resetConnections();
   try {
-    const out = kind === 'all' ? syncAll()
-      : kind === 'machines' ? { machines: syncMachines() }
+    const out = kind === 'all' ? await syncAll()
+      : kind === 'machines' ? { machines: await syncMachines() }
         : kind === 'craft' ? { craft: syncCraft() }
           : { pool: syncPool() };
     res.json({ ok: true, kind, out });

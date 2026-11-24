@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,11 +10,21 @@ export const DATA_DIR = path.join(ROOT, 'data');
 // 本系统库
 export const APS_DB = process.env.APS_DB || path.join(DATA_DIR, 'aps.db');
 
-// 源库（只读）；换机器时用环境变量覆盖，不写死在代码里
+// 源库（只读兜底）；换机器时用环境变量覆盖，不写死在代码里
 export const SRC_PARTS_DB =
   process.env.SRC_PARTS_DB || 'F:/汽车零件管理系统/server/data/parts.db';
 export const SRC_CRAFT_DB =
   process.env.SRC_CRAFT_DB || 'F:/CNC/工艺工程小组/工艺电子册/data/craft.db';
+
+// 零件管理系统开放接口（优先于直连数据库）。密钥只放 server/config.local.json，不入库
+const localCfgFile = path.join(ROOT, 'config.local.json');
+let localCfg = {};
+if (fs.existsSync(localCfgFile)) {
+  try { localCfg = JSON.parse(fs.readFileSync(localCfgFile, 'utf8')); } catch { localCfg = {}; }
+}
+export const SRC_API_BASE = process.env.SRC_API_BASE || localCfg.srcApiBase || '';
+export const SRC_API_KEY = process.env.SRC_API_KEY || localCfg.srcApiKey || '';
+export const apiReady = () => Boolean(SRC_API_BASE && SRC_API_KEY);
 
 export const PORT = Number(process.env.PORT || 8200);
 export const HOST = process.env.HOST || '0.0.0.0';

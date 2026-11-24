@@ -10,6 +10,11 @@ CREATE TABLE IF NOT EXISTS aps_machine (
   current_part  TEXT,
   current_order TEXT,
   sort_order    INTEGER DEFAULT 0,
+  status        TEXT,              -- running / idle / down（来自开放接口）
+  on_time       TEXT,              -- 当前订单上机时间
+  order_qty     INTEGER,           -- 当前订单数量
+  good_qty      INTEGER,           -- 当前订单良品
+  progress_pct  REAL,              -- 当前订单进度
   in_service    INTEGER NOT NULL DEFAULT 1,
   block_reason  TEXT,
   block_by      TEXT,
