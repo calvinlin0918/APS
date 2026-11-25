@@ -4,6 +4,7 @@ import { get, post } from './api.js'
 import Machines from './pages/Machines.jsx'
 import Durations from './pages/Durations.jsx'
 import Pool from './pages/Pool.jsx'
+import Schedule from './pages/Schedule.jsx'
 
 const { Header, Content } = Layout
 const { Text } = Typography
@@ -71,6 +72,7 @@ export default function App() {
             { key: 'machines', label: '设备与开关', children: <Machines onChanged={load} /> },
             { key: 'durations', label: '工期录入', children: <Durations onChanged={load} /> },
             { key: 'pool', label: '订单池', children: <Pool /> },
+            { key: 'schedule', label: '排产', children: <Schedule onRan={load} /> },
           ]}
         />
         <div style={{ display: 'none' }}>{refreshKey}</div>

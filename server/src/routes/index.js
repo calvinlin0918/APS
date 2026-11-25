@@ -3,6 +3,7 @@ import { db, settings } from '../db.js';
 import * as src from '../source/conn.js';
 import { syncAll, syncMachines, syncCraft, syncPool } from '../services/sync.js';
 import { partNo7 } from '../services/normalize.js';
+import { runSchedule } from '../services/engine.js';
 
 export const api = Router();
 
@@ -134,4 +135,32 @@ api.post('/sync', async (req, res) => {
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
+});
+
+// ---------- 排程 ----------
+api.post('/schedule/run', (req, res) => {
+  try {
+    const out = runSchedule({ createdBy: req.body?.createdBy || '计划员' });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+api.get('/schedule/runs', (req, res) => {
+  res.json(db.prepare(`SELECT r.*, 
+      (SELECT COUNT(*) FROM aps_task t WHERE t.run_id = r.id) AS task_count,
+      (SELECT COUNT(*) FROM aps_promise p WHERE p.run_id = r.id) AS promise_count
+    FROM aps_run r ORDER BY r.id DESC`).all());
+});
+
+api.get('/schedule/:id', (req, res) => {
+  const run = db.prepare('SELECT * FROM aps_run WHERE id = ?').get(req.params.id);
+  if (!run) return res.status(404).json({ error: '批次不存在' });
+  res.json({
+    run,
+    tasks: db.prepare('SELECT * FROM aps_task WHERE run_id = ? ORDER BY machine_serial, plan_start').all(req.params.id),
+    promises: db.prepare('SELECT * FROM aps_promise WHERE run_id = ? ORDER BY promise_date').all(req.params.id),
+    machines: db.prepare('SELECT serial_no, alias, machine_func FROM aps_machine WHERE in_service = 1 ORDER BY sort_order').all(),
+  });
 });

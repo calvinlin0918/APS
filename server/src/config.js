@@ -36,9 +36,9 @@ export const HOST = process.env.HOST || '0.0.0.0';
 export const CLIENT_DIST = path.join(PROJECT, 'client', 'dist');
 
 export const DEFAULT_SETTINGS = {
-  buffer_days: '6',
-  deburr_occupy_machine: '0',
+  buffer_days: '7',        // 交期缓冲：7 个自然日
+  deburr_occupy_ratio: '0.5', // 去毛刺+缓冲占用机台的比例（一半）
   duration_mode: 'linear',
-  shift_minutes: '480',
+  shift_minutes: '480',    // 每日可用工作分钟（08:00-12:00 + 13:00-17:00）
   efficiency: '1',
 };
