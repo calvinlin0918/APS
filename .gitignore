@@ -8,3 +8,6 @@ server/data/*.db-shm
 临时存放文件夹/*
 !临时存放文件夹/.gitkeep
 server/config.local.json
+trainer/data/
+trainer/cases/
+trainer/ledger.db
