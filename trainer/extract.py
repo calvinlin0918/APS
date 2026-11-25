@@ -97,41 +97,8 @@ def main():
                              "kind": "part" if norm_part(val) else "other",
                              "sheet": "搬厂后生产计划"})
 
-    # 总订单：零件号 → 多次下单(订单号-序号, CNC交期)
-    orders = []
-    for name in ["26总订单 ", "25总订单"]:
-        if name not in wb.sheetnames:
-            continue
-        ws = wb[name]
-        rows = list(ws.iter_rows(values_only=True))
-        for r in rows[2:]:
-            p7 = norm_part(r[1] if len(r) > 1 else None)
-            if not p7:
-                continue
-            for i in range(3, len(r) - 1, 2):
-                ono = r[i]
-                due = r[i + 1] if i + 1 < len(r) else None
-                if not ono:
-                    continue
-                orders.append({"sheet": name.strip(), "part_no7": p7,
-                               "order_line": str(ono).strip(),
-                               "due_raw": str(due).strip() if due else ""})
-
-    # PPAP 设备
-    ppap = {}
-    if "已通过PPAP的设备详情" in wb.sheetnames:
-        ws = wb["已通过PPAP的设备详情"]
-        for r in list(ws.iter_rows(values_only=True))[2:]:
-            p7 = norm_part(r[1] if len(r) > 1 else None)
-            if not p7:
-                continue
-            devs = [re.sub(r"\D", "", str(x)) for x in r[3:] if x]
-            ppap[p7] = [d for d in devs if len(d) >= 6]
-
     (OUT / "plan_truth.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-    (OUT / "orders.json").write_text(json.dumps(orders, ensure_ascii=False, indent=1), encoding="utf-8")
     (OUT / "headers.json").write_text(json.dumps(headers, ensure_ascii=False), encoding="utf-8")
-    (OUT / "ppap.json").write_text(json.dumps(ppap, ensure_ascii=False, indent=1), encoding="utf-8")
 
     with (OUT / "plan_truth.csv").open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(plan[0].keys()))
@@ -140,8 +107,6 @@ def main():
     from collections import Counter
     print(f"上机记录 {len(plan)} 条（零件 {sum(1 for p in plan if p['kind']=='part')} / 清洁 {sum(1 for p in plan if p['kind']=='clean')}）")
     print(f"机台 {len(set(p['serial'] for p in plan))} 台")
-    print(f"订单行 {len(orders)} 条，涉及零件 {len(set(o['part_no7'] for o in orders))} 个")
-    print(f"PPAP 零件 {len(ppap)} 个，平均 {sum(len(v) for v in ppap.values())/max(len(ppap),1):.1f} 台/件")
     print("上机最多的零件:", Counter(p['part_no7'] for p in plan if p['part_no7']).most_common(5))
 
 

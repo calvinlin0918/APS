@@ -38,12 +38,26 @@ def load_truth():
     return json.loads((DATA / "plan_truth.json").read_text(encoding="utf-8"))
 
 
-def load_orders():
-    return json.loads((DATA / "orders.json").read_text(encoding="utf-8"))
+PARTS_DB = Path(r"F://汽车零件管理系统//server//data//parts.db")
 
 
-def load_ppap():
-    return json.loads((DATA / "ppap.json").read_text(encoding="utf-8"))
+def load_allowed_machines():
+    """零件 → 已告知/使用过的机台（生产设备管理 part_machine），作为设备白名单"""
+    import sqlite3 as s3
+    out = {}
+    if not PARTS_DB.exists():
+        return out
+    conn = s3.connect(f"file:{PARTS_DB}?mode=ro", uri=True)
+    for part_no, serial in conn.execute("SELECT part_no, machine_serial FROM part_machine"):
+        m = re.match(r"^\s*(\d{7})", str(part_no or ""))
+        if not m:
+            continue
+        ser = re.match(r"^\s*(\d{6,})", str(serial or ""))
+        if not ser:
+            continue
+        out.setdefault(m.group(1), set()).add(ser.group(1))
+    conn.close()
+    return {k: sorted(v) for k, v in out.items()}
 
 
 def seq_dates(rows, start_idx, days):
@@ -67,8 +81,7 @@ def parse_due(raw):
 
 def cmd_make(args):
     truth = load_truth()
-    orders = load_orders()
-    ppap = load_ppap()
+    allowed = load_allowed_machines()
     sheet_rows = [t for t in truth if t["sheet"].startswith(args.sheet)]
     if not sheet_rows:
         sys.exit(f"没有 {args.sheet} 的数据")
@@ -103,10 +116,9 @@ def cmd_make(args):
     parts = sorted({p["part"] for p in truth_plan})
     pool = []
     for p7 in parts:
-        dues = [o for o in orders if o["part_no7"] == p7 and parse_due(o["due_raw"])]
-        pool.append({"part_no7": p7, "ppap_machines": ppap.get(p7, []),
-                     "due": dues[-1]["due_raw"] if dues else "", "due_parsed": parse_due(dues[-1]["due_raw"]) if dues else None,
-                     "order_line": dues[-1]["order_line"] if dues else ""})
+        pool.append({"part_no7": p7, "allowed_machines": allowed.get(p7, []),
+                     "due": "", "due_parsed": None,
+                     "note": "交期来源待定（旧总订单表已弃用）"})
 
     payload = {
         "code": f"{args.sheet}-{dates[0].isoformat()}-{args.days}d",
@@ -116,9 +128,9 @@ def cmd_make(args):
         "orders": pool,
         "rules": {
             "one_part_per_machine_per_day": True,
-            "ppap_only": True,
-            "objective": "① 只用 PPAP 认证设备 ② 尽量满足 CNC 交期 ③ 减少同机相邻日的零件切换",
-            "score": {"device_compliance": 0.35, "due_on_time": 0.35, "changeover": 0.15, "match_human": 0.15},
+            "device_whitelist": "零件只能排到生产设备管理中已告知/使用过的机台",
+            "objective": "① 设备白名单内 ② 覆盖所有待排零件 ③ 减少同机相邻日切换 ④ 贴近人工安排",
+            "score": {"device_compliance": 0.3, "coverage": 0.3, "changeover": 0.1, "match_human": 0.3},
         },
     }
     conn = db()
@@ -163,14 +175,13 @@ def cmd_baseline(args):
         sys.exit("题目不存在")
     p = json.loads(row[0])
     machines = [m["serial"] for m in p["machines"]]
-    orders = sorted(p["orders"], key=lambda o: (o["due_parsed"] is None,
-                                                o["due_parsed"] or (99, 99)))
+    orders = list(p["orders"])
     ans, last = [], {}
     for mi, serial in enumerate(machines):
         for di, day in enumerate(p["window"]):
             if di * len(machines) + mi >= len(orders) * 3:
                 break
-            cand = [o for o in orders if serial in (o["ppap_machines"] or [])]
+            cand = [o for o in orders if not o["allowed_machines"] or serial in o["allowed_machines"]]
             if not cand:
                 continue
             pick = next((o for o in cand if o["part_no7"] == last.get(serial)), cand[0])
@@ -194,27 +205,24 @@ def cmd_score(args):
         sys.exit("该题还没有答案")
     aid, who, ans = answer_row[0], answer_row[1], json.loads(answer_row[2])
 
-    ppap = {o["part_no7"]: set(o["ppap_machines"]) for o in payload["orders"]}
+    white = {o["part_no7"]: set(o["allowed_machines"]) for o in payload["orders"]}
     truth_set = {(t["serial"], t["date"], t["part"]) for t in truth}
 
-    # 1) 设备合规
-    bad_dev = [a for a in ans if a["part"] not in ppap or a["serial"] not in ppap[a["part"]]]
-    dev_ok = 1 - len(bad_dev) / len(ans) if ans else 0
+    # 1) 设备合规（无白名单记录的零件不判违规，但计入"无记录"）
+    bad_dev, checked_dev = [], 0
+    for a in ans:
+        w = white.get(a["part"])
+        if not w:
+            continue
+        checked_dev += 1
+        if a["serial"] not in w:
+            bad_dev.append(a)
+    dev_ok = 1 - len(bad_dev) / checked_dev if checked_dev else 0
 
-    # 2) 交期达成：该零件是否在其交期之前被安排（用题目窗口内的最早安排日）
-    due_ok = 0
-    checked = 0
-    for o in payload["orders"]:
-        if not o["due_parsed"]:
-            continue
-        checked += 1
-        ds = [a["date"] for a in ans if a["part"] == o["part_no7"]]
-        if not ds:
-            continue
-        md = min(tuple(int(x) for x in d.split(".")) for d in ds)
-        if md <= tuple(o["due_parsed"]):
-            due_ok += 1
-    due_rate = due_ok / checked if checked else 0
+    # 2) 覆盖度：题目要求的零件是否都被排到（防止"只做一件"刷换线分）
+    required = [o["part_no7"] for o in payload["orders"]]
+    covered = [p for p in required if any(a["part"] == p for a in ans)]
+    coverage = len(covered) / len(required) if required else 0
 
     # 3) 换线：同机相邻窗口日不同零件次数（答案按机台排序）
     by_m = defaultdict(list)
@@ -233,10 +241,11 @@ def cmd_score(args):
     match = hit / len(ans) if ans else 0
 
     w = payload["rules"]["score"]
-    total = dev_ok * w["device_compliance"] + due_rate * w["due_on_time"] + change_rate * w["changeover"] + match * w["match_human"]
+    total = (dev_ok * w["device_compliance"] + coverage * w["coverage"]
+             + change_rate * w["changeover"] + match * w["match_human"])
     metrics = {
         "who": who, "answers": len(ans), "truth": len(truth),
-        "device_compliance": round(dev_ok, 3), "due_on_time": round(due_rate, 3),
+        "device_compliance": round(dev_ok, 3), "coverage": round(coverage, 3),
         "changeover_score": round(change_rate, 3), "match_human": round(match, 3),
         "violations": len(bad_dev), "changeovers": changes,
     }
@@ -246,7 +255,7 @@ def cmd_score(args):
 
     print(f"📊 题目 #{args.case} · 作答人 {who} · {len(ans)} 条 vs 人工 {len(truth)} 条")
     print(f"   设备合规 {dev_ok:6.1%}（权重 {w['device_compliance']}）违规 {len(bad_dev)} 条")
-    print(f"   交期达成 {due_rate:6.1%}（权重 {w['due_on_time']}）")
+    print(f"   零件覆盖 {coverage:6.1%}（权重 {w['coverage']}）覆盖 {len(covered)}/{len(required)}")
     print(f"   换线得分 {change_rate:6.1%}（权重 {w['changeover']}）换线 {changes} 次")
     print(f"   贴合人工 {match:6.1%}（权重 {w['match_human']}）命中 {hit} 条")
     print(f"   综合得分 {total:6.1%}")
