@@ -97,6 +97,16 @@ api.get('/pool', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
+api.put('/pool/hold', (req, res) => {
+  const { order_no, po_no, part_no, hold } = req.body || {};
+  if (!order_no || !part_no) return res.status(400).json({ error: '需要 order_no 与 part_no' });
+  const row = db.prepare('SELECT id FROM aps_pool WHERE order_no=? AND part_no=? AND COALESCE(po_no,\'\')=COALESCE(?,\'\')')
+    .get(order_no, part_no, po_no ?? null);
+  if (!row) return res.status(404).json({ error: '订单行不存在' });
+  db.prepare('UPDATE aps_pool SET state=? WHERE id=?').run(hold ? 'hold' : 'waiting', row.id);
+  res.json({ ok: true, state: hold ? 'hold' : 'waiting' });
+});
+
 api.get('/craft/:part7', (req, res) => {
   res.json({
     part: db.prepare('SELECT * FROM aps_craft_part WHERE part_no7 = ?').get(req.params.part7),

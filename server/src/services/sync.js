@@ -100,7 +100,7 @@ export async function syncMachines() {
 
 /** 工艺册零件号 -> 零件系统 7 位号（图号优先，其次前缀） */
 function buildCraftMapping() {
-  const craftParts = src.craft().prepare('SELECT id, part_no, name FROM parts').all();
+  const craftParts = src.craft().prepare('SELECT id, part_no, name, status, current_rev FROM parts').all();
   const bizParts = src.parts().prepare('SELECT part_no, drawing_no FROM part').all();
 
   const byDrawing = new Map();
@@ -134,11 +134,23 @@ function buildCraftMapping() {
     if (hit) mapped.push({ ...cp, part_no7: hit.p7, by: hit.by });
     else unmapped.push({ part_no: cp.part_no, reason: p7self && !bizPartNos.has(p7self) ? '零件不在零件库' : '未匹配' });
   }
-  return { mapped, unmapped };
+  // 同一 7 位零件在工艺册里可能有多条记录（如归档旧版 + 现行版），只保留最优一条
+  const RANK = { released: 3, active: 3, draft: 2, archived: 1 };
+  const best = new Map();
+  for (const m of mapped) {
+    const cur = best.get(m.part_no7);
+    const rank = RANK[m.status] ?? 0;
+    if (!cur || rank > cur.rank || (rank === cur.rank && m.id > cur.part.id)) {
+      best.set(m.part_no7, { part: m, rank });
+    }
+  }
+  const finalMapped = [...best.values()].map((v) => v.part);
+
+  return { mapped: finalMapped, unmapped, dropped: mapped.length - finalMapped.length };
 }
 
 export function syncCraft() {
-  const { mapped, unmapped } = buildCraftMapping();
+  const { mapped, unmapped, dropped } = buildCraftMapping();
   const craftDb = src.craft();
   const opStmt = craftDb.prepare(
     'SELECT seq, op_type, content, equipment FROM operations WHERE part_id = ? ORDER BY seq'
@@ -179,7 +191,7 @@ export function syncCraft() {
         opTotal++;
       }
     }
-    return { parts: mapped.length, opTotal, opBadFunc, filtered, noOps, unmapped };
+    return { parts: mapped.length, opTotal, opBadFunc, filtered, noOps, unmapped, dropped };
   });
 
   const res = run();
@@ -187,6 +199,7 @@ export function syncCraft() {
     [res.unmapped.length ? `未导入零件 ${res.unmapped.length} 个` : '',
      `非 CNC 工序已过滤 ${res.filtered} 条`,
      res.noOps.length ? `无 CNC 工序零件 ${res.noOps.length} 个` : '',
+     res.dropped ? `重复零件记录已去重 ${res.dropped} 条` : '',
      res.opBadFunc ? `CNC 工序缺设备功能 ${res.opBadFunc} 条` : ''].filter(Boolean).join('; '));
   return res;
 }

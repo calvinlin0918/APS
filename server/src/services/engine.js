@@ -58,7 +58,7 @@ export function runSchedule({ createdBy = '计划员', horizonDays = null } = {}
   if (!machines.length) throw new Error('没有可用机台（全部被屏蔽或功能未配置）');
 
   const orders = db.prepare(`
-    SELECT * FROM aps_pool WHERE block_reason IS NULL
+    SELECT * FROM aps_pool WHERE block_reason IS NULL AND state <> 'hold'
     ORDER BY COALESCE(order_date,'9999'), order_no, CAST(po_no AS INTEGER)
   `).all();
   if (!orders.length) throw new Error('订单池没有可排订单（都缺工期或缺设备功能）');

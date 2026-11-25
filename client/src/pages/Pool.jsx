@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Table, Tag, Space, Select, Input, Drawer, Descriptions, Alert, Empty, message } from 'antd'
-import { get } from '../api.js'
+import { get, put } from '../api.js'
 
 const REASONS = ['无 CNC 工序', '缺设备功能', '缺工期', '无机台可用', '零件号无法解析']
 
@@ -34,6 +34,15 @@ export default function Pool() {
     }
   }
 
+  const toggleHold = async (row) => {
+    const hold = row.state !== 'hold'
+    try {
+      await put('/pool/hold', { order_no: row.order_no, po_no: row.po_no, part_no: row.part_no, hold })
+      message.success(hold ? '已挂起，不参与排产' : '已恢复')
+      await load()
+    } catch (e) { message.error(e.message) }
+  }
+
   const stats = useMemo(() => {
     const m = {}
     rows.forEach((r) => {
@@ -56,7 +65,19 @@ export default function Pool() {
       title: '阻断原因', dataIndex: 'block_reason', width: 220,
       render: (v) => (v ? v.split(' / ').map((x) => <Tag color="red" key={x}>{x}</Tag>) : <Tag color="green">可排</Tag>),
     },
-    { title: '', width: 70, render: (_, r) => <a onClick={() => openDetail(r)}>明细</a> },
+    {
+      title: '状态', width: 70,
+      render: (_, r) => (r.state === 'hold' ? <Tag color="orange">挂起</Tag> : <span style={{ color: '#8b95a4' }}>正常</span>),
+    },
+    {
+      title: '操作', width: 110,
+      render: (_, r) => (
+        <Space size={8}>
+          <a onClick={() => openDetail(r)}>明细</a>
+          <a onClick={() => toggleHold(r)}>{r.state === 'hold' ? '恢复' : '挂起'}</a>
+        </Space>
+      ),
+    },
   ]
 
   return (
