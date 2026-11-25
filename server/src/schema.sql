@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS aps_pool (
   state          TEXT DEFAULT 'waiting',
   block_reason   TEXT,
   synced_at      TEXT,
-  UNIQUE(order_no, po_no, part_no)
+  UNIQUE(order_no, po_no)
 );
 
 -- 排产批次 / 任务 / 交期（M2 使用，先建表）

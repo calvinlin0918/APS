@@ -239,22 +239,32 @@ export function syncPool() {
     .map((m) => ({ ...m, axes: machineAxes(m.func_norm) }));
 
   const run = db.transaction(() => {
-    db.prepare('DELETE FROM aps_pool').run();
-    const ins = db.prepare(`
-      INSERT OR REPLACE INTO aps_pool
+    // 增量导入：按「订单号 + PO 款号」upsert，重复的跳过（不覆盖 state / 挂起）
+    const upsert = db.prepare(`
+      INSERT INTO aps_pool
       (order_no, po_no, part_no, part_no7, part_name, material, finishing, drawing_no,
        order_qty, reported_good, remain_qty, order_date, current_machine, state, block_reason, synced_at)
       VALUES (@order_no, @po_no, @part_no, @part_no7, @part_name, @material, @finishing, @drawing_no,
               @order_qty, @reported_good, @remain_qty, @order_date, @current_machine, 'waiting', @block_reason, @synced_at)
+      ON CONFLICT(order_no, po_no) DO UPDATE SET
+        part_no=excluded.part_no, part_no7=excluded.part_no7, part_name=excluded.part_name,
+        material=excluded.material, finishing=excluded.finishing, drawing_no=excluded.drawing_no,
+        order_qty=excluded.order_qty, reported_good=excluded.reported_good, remain_qty=excluded.remain_qty,
+        order_date=excluded.order_date, current_machine=excluded.current_machine,
+        block_reason=excluded.block_reason, synced_at=excluded.synced_at
     `);
 
-    let total = 0, ok = 0;
+    let total = 0, ok = 0, added = 0, updated = 0, stale = 0;
     const reasons = {};
+    const seen = new Set();
+
     for (const o of orders) {
       const reported = goodStmt.get(o.np_order_no, o.line_no ?? null, o.line_no ?? null).g || 0;
       const finished = Math.max(Number(o.finished_qty || 0), Number(reported || 0));
       const remain = Number(o.order_qty) - finished;
-      if (remain <= 0) continue;
+      const key = `${o.np_order_no}\u0000${o.line_no ?? ''}`;
+      seen.add(key);
+      if (remain <= 0) continue;   // 已完成的不进池
       total++;
 
       const p7 = partNo7(o.part_no);
@@ -263,7 +273,7 @@ export function syncPool() {
       if (!p7) blocks.push('零件号无法解析');
       else if (!ops.length) blocks.push('无 CNC 工序');
       else if (ops.some((x) => !x.func_ok)) {
-        blocks.push('缺设备功能');            // 先要求工艺侧补齐设备功能，再判机台
+        blocks.push('缺设备功能');
       } else {
         const usable = ops.every((x) => machines.some((m) => {
           const alts = x.func_norm ? x.func_norm.split('|').map((g) => g.split('+').map(Number)) : null;
@@ -277,7 +287,10 @@ export function syncPool() {
       if (!reason) ok++;
       else reasons[blocks[0]] = (reasons[blocks[0]] || 0) + 1;
 
-      ins.run({
+      const before = db.prepare('SELECT id FROM aps_pool WHERE order_no=? AND COALESCE(po_no,\'\')=COALESCE(?,\'\')')
+        .get(o.np_order_no, o.line_no ?? null);
+
+      upsert.run({
         order_no: o.np_order_no,
         po_no: o.line_no != null ? String(o.line_no) : null,
         part_no: o.part_no,
@@ -292,18 +305,30 @@ export function syncPool() {
         order_date: o.order_date || null,
         current_machine: (() => {
           const list = machineOfOrder.get(o.np_order_no) || [];
-          const p7 = partNo7(o.part_no);
           return (list.find((x) => x.part7 && x.part7 === p7) || {}).serial || null;
         })(),
         block_reason: reason,
         synced_at: nowISO(),
       });
+      if (before) updated++; else added++;
     }
-    return { total, ok, blocked: total - ok, reasons };
+
+    // 源系统里已完成 / 不存在的行移出池（挂起的不动，等人工恢复）
+    const poolRows = db.prepare("SELECT id, order_no, po_no, state FROM aps_pool").all();
+    for (const row of poolRows) {
+      const key = `${row.order_no}\u0000${row.po_no ?? ''}`;
+      if (!seen.has(key) && row.state !== 'hold') {
+        db.prepare('DELETE FROM aps_pool WHERE id = ?').run(row.id);
+        stale++;
+      }
+    }
+
+    return { total, ok, blocked: total - ok, added, updated, stale, reasons };
   });
 
   const res = run();
-  log('pool', 'parts.db', res.total, res.ok, res.blocked, JSON.stringify(res.reasons));
+  log('pool', 'parts.db', res.total, res.ok, res.blocked,
+    `新增 ${res.added} / 更新 ${res.updated} / 移出 ${res.stale}；` + JSON.stringify(res.reasons));
   return res;
 }
 

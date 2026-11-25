@@ -21,6 +21,13 @@ for (const [col, type] of [['status', 'TEXT'], ['on_time', 'TEXT'], ['order_qty'
   ensureColumn('aps_machine', col, type);
 }
 
+// 订单池按「订单号 + PO 款号」唯一，支持增量 upsert 且不冲掉挂起状态
+try {
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_pool_order_po ON aps_pool(order_no, po_no)');
+} catch (e) {
+  console.warn('[db] 订单池唯一索引创建失败（可能已有重复行）：', e.message);
+}
+
 const insSetting = db.prepare('INSERT OR IGNORE INTO aps_setting(k, v) VALUES (?, ?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);
 
