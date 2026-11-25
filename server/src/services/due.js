@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,112 +35,29 @@ export function findOrderDir(orderNo) {
 }
 
 /** 用 Python 读生产单（xlsx）里的表头信息，避免在 Node 里解析 xlsx */
-const PY_SCRIPT = String.raw`
-import glob, json, os, re, sys, datetime
-import openpyxl
-
-d = sys.argv[1]
-out = {"dir": d, "file": None, "order_no": None, "order_date": None,
-       "order_due_raw": None, "parts": [], "rows": 0}
-files = sorted(glob.glob(os.path.join(d, "*生产单*.xlsx")))
-if not files:
-    print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
-f = files[-1]
-out["file"] = os.path.basename(f)
-wb = openpyxl.load_workbook(f, data_only=True)
-
-DATE_RE = re.compile(r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日|((?:20\d{2})[-\/])(\d{1,2})[-\/](\d{1,2})")
-
-def parse_dates(text, year):
-    items = []
-    for m in DATE_RE.finditer(text or ""):
-        if m.group(3):
-            y = int(m.group(1)) if m.group(1) else year
-            mo, dd = int(m.group(2)), int(m.group(3))
-        else:
-            y, mo, dd = int(m.group(4)[:4]), int(m.group(5)), int(m.group(6))
-        tail = text[m.end(): m.end() + 10]
-        head = text[max(0, m.start() - 14): m.start()]
-        kind = "ship" if "出货" in tail else ("book" if "预约" in tail else ("ship" if "出货" in head else "other"))
-        qty = None
-        qm = re.search(r"(\d+)\s*件", text[max(0, m.start() - 16): m.start()])
-        if qm: qty = int(qm.group(1))
-        items.append({"date": "%04d-%02d-%02d" % (y, mo, dd), "kind": kind, "qty": qty})
-    return items
-
-for ws in wb.worksheets:
-    hdr_row = col_np = col_cnc = col_part = None
-    order_no = order_date = order_due_raw = None
-    for row in ws.iter_rows(min_row=1, max_row=40, max_col=30):
-        for c in row:
-            v = str(c.value or "").strip()
-            if not v:
-                continue
-            nxt = ws.cell(row=c.row, column=c.column + 1).value
-            if v == "NP出货时间":
-                hdr_row, col_np = c.row, c.column
-            elif v == "CNC交期":
-                col_cnc = c.column
-            elif v in ("Part No", "Part No.", "零件号", "产品名称", "Part Name") and not col_part:
-                col_part = c.column
-            elif v in ("订单号", "订单编号"):
-                order_no = str(nxt or "").strip()
-            elif v in ("下单日期", "订单日期"):
-                order_date = nxt.strftime("%Y-%m-%d") if isinstance(nxt, (datetime.date, datetime.datetime)) else (str(nxt)[:10] if nxt else None)
-            elif ("出货时间" in v or "交货期" in v or "交期" in v) and "NP" not in v and isinstance(nxt, str) and nxt.strip():
-                order_due_raw = nxt.strip()
-    if order_no and not out["order_no"]: out["order_no"] = order_no
-    if order_date and not out["order_date"]: out["order_date"] = order_date
-    if order_due_raw and not out["order_due_raw"]: out["order_due_raw"] = order_due_raw
-    if not col_np:
-        continue
-    year = int((order_date or "2026")[:4])
-    for r in range(hdr_row + 1, ws.max_row + 1):
-        npv = str(ws.cell(row=r, column=col_np).value or "").strip()
-        cnc = str(ws.cell(row=r, column=col_cnc).value or "").strip() if col_cnc else ""
-        part = None
-        for cc in range(1, (col_part or 3) + 1):
-            hit = re.search(r"(\d{7})", str(ws.cell(row=r, column=cc).value or ""))
-            if hit:
-                part = hit.group(1); break
-        if not part:
-            for cc in range(1, 12):
-                hit = re.search(r"(\d{7})", str(ws.cell(row=r, column=cc).value or ""))
-                if hit:
-                    part = hit.group(1); break
-        if not part or (not npv and not cnc):
-            continue
-        dues = parse_dates(npv, year)
-        ships = [x for x in dues if x["kind"] == "ship"]
-        out["rows"] += 1
-        out["parts"].append({
-            "part_no7": part, "np_raw": npv, "cnc_due_raw": cnc,
-            "dues": dues,
-            "due_date": min([x["date"] for x in ships]) if ships else None,
-            "batches": len(ships),
-        })
-    out["order_no"] = out["order_no"] or order_no
-    out["order_date"] = out["order_date"] or order_date
-    out["order_due_raw"] = out["order_due_raw"] or order_due_raw
-    break
-
-print(json.dumps(out, ensure_ascii=False))
-`;
+const PY_SCRIPT_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'due_extract.py');
 
 export async function readOrderDue(orderNo) {
   const dir = findOrderDir(orderNo);
   if (!dir) return { order_no: orderNo, found: false, reason: '未找到订单文件夹' };
   try {
-    const { stdout } = await execFileAsync(PY, ['-c', PY_SCRIPT, dir], { timeout: 25000 });
+    const { stdout } = await execFileAsync(PY, [PY_SCRIPT_FILE, dir], { timeout: 30000 });
     const info = JSON.parse(stdout.trim());
     const parts = (info.parts || []).filter((p) => p.part_no7);
     const dated = parts.filter((p) => p.due_date);
     let orderLevel = null;
     if (!dated.length && info.order_due_raw) {
       const yr = Number(String(info.order_date || '2026').slice(0, 4));
-      const m = [...String(info.order_due_raw).matchAll(/(\d{1,2})月(\d{1,2})日/g)]
-        .map((x) => `${yr}-${String(x[1]).padStart(2, '0')}-${String(x[2]).padStart(2, '0')}`);
-      if (m.length) orderLevel = m.sort()[0];
+      // 订单级兜底：优先取"提货/出货/交期"语义的日期，排除"预约"
+      const raw = String(info.order_due_raw);
+      const cands = [];
+      for (const mm of raw.matchAll(/(\d{1,2})月(\d{1,2})日/g)) {
+        const ctx = raw.slice(Math.max(0, mm.index - 10), mm.index + 12);
+        const kind = /提货|出货|交货|交期|发货/.test(ctx) ? 'ship' : (/预约/.test(ctx) ? 'book' : 'other');
+        cands.push({ date: `${yr}-${String(mm[1]).padStart(2, '0')}-${String(mm[2]).padStart(2, '0')}`, kind });
+      }
+      const ships = cands.filter((c) => c.kind === 'ship').map((c) => c.date).sort();
+      orderLevel = ships.length ? ships[0] : (cands.length ? cands.sort((a, b) => a.date.localeCompare(b.date))[0].date : null);
     }
     return {
       order_no: orderNo,
