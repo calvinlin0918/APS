@@ -57,9 +57,11 @@ export function runSchedule({ createdBy = '计划员', horizonDays = null } = {}
     .filter((m) => m.axes);
   if (!machines.length) throw new Error('没有可用机台（全部被屏蔽或功能未配置）');
 
+  // 排序：客户交期优先（接口提供时），其次下单日
   const orders = db.prepare(`
     SELECT * FROM aps_pool WHERE block_reason IS NULL AND state <> 'hold'
-    ORDER BY COALESCE(order_date,'9999'), order_no, CAST(po_no AS INTEGER)
+    ORDER BY COALESCE(due_date,'9999-12-31'), COALESCE(order_date,'9999-12-31'),
+             order_no, CAST(po_no AS INTEGER)
   `).all();
   if (!orders.length) throw new Error('订单池没有可排订单（都缺工期或缺设备功能）');
 
@@ -132,8 +134,11 @@ export function runSchedule({ createdBy = '计划员', horizonDays = null } = {}
 
     if (placed && lastEnd) {
       const promise = new Date(lastEnd); promise.setDate(promise.getDate() + bufferDays);
+      const lateDays = o.due_date
+        ? Math.round((promise - new Date(`${o.due_date}T00:00:00`)) / 86400000) : null;
       promises.push({
         order_no: o.order_no, po_no: o.po_no, part_no7: o.part_no7, qty: o.remain_qty,
+        due_date: o.due_date || null, late_days: lateDays,
         plan_start: tasks.filter((t) => t.order_no === o.order_no && t.po_no === o.po_no)[0]?.plan_start,
         plan_finish: fmt(lastEnd), buffer_days: bufferDays, promise_date: fmt(promise).slice(0, 10),
         end_machine_serial: lastMachine, is_new_machine: tasks.filter((t) => t.order_no === o.order_no && t.po_no === o.po_no).some((t) => t.is_new_machine) ? 1 : 0,
@@ -169,9 +174,9 @@ export function runSchedule({ createdBy = '计划员', horizonDays = null } = {}
 
     const insP = db.prepare(`INSERT INTO aps_promise
       (run_id, order_no, po_no, part_no7, qty, plan_start, plan_finish, buffer_days, promise_date,
-       end_machine_serial, is_new_machine, confidence)
+       due_date, late_days, end_machine_serial, is_new_machine, confidence)
       VALUES (@run_id,@order_no,@po_no,@part_no7,@qty,@plan_start,@plan_finish,@buffer_days,@promise_date,
-              @end_machine_serial,@is_new_machine,@confidence)`);
+              @due_date,@late_days,@end_machine_serial,@is_new_machine,@confidence)`);
     for (const p of promises) insP.run({ ...p, run_id: runId });
 
     return runId;

@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS aps_pool (
   reported_good  INTEGER,
   remain_qty     INTEGER,
   order_date     TEXT,
+  due_date       TEXT,            -- 客户交期（来自下单台账开放接口）
   current_machine TEXT,
   state          TEXT DEFAULT 'waiting',
   block_reason   TEXT,
@@ -114,6 +115,7 @@ CREATE TABLE IF NOT EXISTS aps_promise (
   run_id INTEGER, order_no TEXT, po_no TEXT, part_no7 TEXT, qty INTEGER,
   plan_start TEXT, plan_finish TEXT,
   buffer_days INTEGER, promise_date TEXT,
+  due_date TEXT, late_days INTEGER,
   end_machine_serial TEXT, is_new_machine INTEGER,
   confidence TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
 );
@@ -126,4 +128,17 @@ CREATE TABLE IF NOT EXISTS aps_sync_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT, source TEXT, total INTEGER, ok INTEGER, failed INTEGER,
   detail TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
+);
+
+-- 订单交期缓存（从受控资料库的生产单解析）
+CREATE TABLE IF NOT EXISTS aps_order_due (
+  order_no     TEXT PRIMARY KEY,
+  due_date     TEXT,
+  due_raw      TEXT,
+  confidence   TEXT,              -- auto-text / low / none / manual
+  source_file  TEXT,
+  dossier_dir  TEXT,
+  candidates   TEXT,
+  resolved_at  TEXT,
+  resolved_by  TEXT
 );

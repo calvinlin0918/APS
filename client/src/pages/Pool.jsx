@@ -59,7 +59,11 @@ export default function Pool() {
     { title: '数量', dataIndex: 'order_qty', width: 80, align: 'right' },
     { title: '已报工', dataIndex: 'reported_good', width: 80, align: 'right' },
     { title: '剩余', dataIndex: 'remain_qty', width: 80, align: 'right', render: (v) => <b>{v}</b> },
-    { title: '下单日', dataIndex: 'order_date', width: 110, render: (v) => <span style={{ color: '#8b95a4' }}>{v}</span> },
+    { title: '下单日', dataIndex: 'order_date', width: 105, render: (v) => <span style={{ color: '#8b95a4' }}>{v}</span> },
+    {
+      title: '交期', dataIndex: 'due_date', width: 105,
+      render: (v) => (v ? <b>{v}</b> : <span style={{ color: '#c0392b' }}>接口未提供</span>),
+    },
     { title: '在产机台', dataIndex: 'current_machine', width: 120, render: (v) => v || <span style={{ color: '#8b95a4' }}>—</span> },
     {
       title: '阻断原因', dataIndex: 'block_reason', width: 220,

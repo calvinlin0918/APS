@@ -67,7 +67,14 @@ export default function Schedule({ onRan }) {
     { title: '零件号', dataIndex: 'part_no7', width: 95, render: (v) => <span style={{ fontFamily: 'monospace' }}>{v}</span> },
     { title: '数量', dataIndex: 'qty', width: 70, align: 'right' },
     { title: '预计完工', dataIndex: 'plan_finish', width: 140 },
+    { title: '客户交期', dataIndex: 'due_date', width: 105, render: (v) => v || <span style={{ color: '#8b95a4' }}>—</span> },
     { title: '承诺交期', dataIndex: 'promise_date', width: 110, render: (v) => <b style={{ color: '#1f6feb' }}>{v}</b> },
+    {
+      title: '交期差', dataIndex: 'late_days', width: 90, align: 'right',
+      render: (v) => (v == null ? '—' : v > 0
+        ? <Tag color="red">超 {v} 天</Tag>
+        : <Tag color="green">富余 {-v} 天</Tag>),
+    },
     { title: '机台序列号', dataIndex: 'end_machine_serial', width: 120, render: (v) => <span style={{ fontFamily: 'monospace' }}>{v}</span> },
     { title: '新设备', dataIndex: 'is_new_machine', width: 80, render: (v) => (v ? <Tag color="gold">是</Tag> : '—') },
   ]

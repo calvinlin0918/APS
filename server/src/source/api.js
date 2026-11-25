@@ -27,5 +27,20 @@ export async function fetchAll(path, pageSize = 100) {
 
 export const getMachines = () => fetchAll('/api/open/machines');
 export const getOrders = () => fetchAll('/api/open/orders');
+
+/** 从下单台账接口取交期：兼容多种命名，接口未提供则返回空 map */
+const DUE_KEYS = ['due_date', 'dueDate', 'cn_due', 'delivery_date', 'deliveryDate', 'require_date', 'requireDate', 'promise_date'];
+export async function getOrderDues() {
+  const rows = await getOrders();
+  const map = new Map();
+  let found = 0;
+  for (const r of rows) {
+    const k = DUE_KEYS.find((key) => r[key]);
+    if (!k) continue;
+    found++;
+    map.set(`${r.order_seq}|${r.line_no ?? ''}`, String(r[k]).slice(0, 10));
+  }
+  return { map, total: rows.length, withDue: found, field: found ? DUE_KEYS.find((k) => rows.find((r) => r[k])) : null };
+}
 export const getParts = () => fetchAll('/api/open/parts');
 export const apiInfo = () => ({ base: SRC_API_BASE, configured: apiReady() });

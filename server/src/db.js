@@ -20,6 +20,9 @@ function ensureColumn(table, col, type) {
 for (const [col, type] of [['status', 'TEXT'], ['on_time', 'TEXT'], ['order_qty', 'INTEGER'], ['good_qty', 'INTEGER'], ['progress_pct', 'REAL']]) {
   ensureColumn('aps_machine', col, type);
 }
+ensureColumn('aps_pool', 'due_date', 'TEXT');
+ensureColumn('aps_promise', 'due_date', 'TEXT');
+ensureColumn('aps_promise', 'late_days', 'INTEGER');
 
 // 订单池按「订单号 + PO 款号」唯一，支持增量 upsert 且不冲掉挂起状态
 try {

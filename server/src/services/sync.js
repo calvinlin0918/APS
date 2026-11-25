@@ -1,7 +1,7 @@
 import { db } from '../db.js';
 import * as src from '../source/conn.js';
 import { apiReady } from '../config.js';
-import { getMachines } from '../source/api.js';
+import { getMachines, getOrderDues } from '../source/api.js';
 import { partNo7, splitSerial, parseFunc, funcKey, machineAxes, funcMatch } from './normalize.js';
 
 const nowISO = () => {
@@ -204,7 +204,7 @@ export function syncCraft() {
   return res;
 }
 
-export function syncPool() {
+export async function syncPool() {
   const pdb = src.parts();
   const orders = pdb.prepare(`
     SELECT oi.np_order_no, oi.line_no, oi.part_no, oi.order_qty, oi.order_date,
@@ -229,6 +229,12 @@ export function syncPool() {
     machineOfOrder.get(r.current_order_seq).push({ part7, serial });
   }
 
+  // 交期：由下单台账开放接口提供（接口未提供时为空，交期列留空）
+  let dueInfo = { map: new Map(), withDue: 0, total: 0, field: null };
+  if (apiReady()) {
+    try { dueInfo = await getOrderDues(); } catch { /* 接口不可用则留空 */ }
+  }
+
   const durSet = new Set(db.prepare('SELECT DISTINCT part_no7 FROM aps_duration').all().map((r) => r.part_no7));
   const opsByPart = new Map();
   for (const row of db.prepare('SELECT part_no7, func_norm, func_ok FROM aps_craft_op').all()) {
@@ -243,14 +249,14 @@ export function syncPool() {
     const upsert = db.prepare(`
       INSERT INTO aps_pool
       (order_no, po_no, part_no, part_no7, part_name, material, finishing, drawing_no,
-       order_qty, reported_good, remain_qty, order_date, current_machine, state, block_reason, synced_at)
+       order_qty, reported_good, remain_qty, order_date, due_date, current_machine, state, block_reason, synced_at)
       VALUES (@order_no, @po_no, @part_no, @part_no7, @part_name, @material, @finishing, @drawing_no,
-              @order_qty, @reported_good, @remain_qty, @order_date, @current_machine, 'waiting', @block_reason, @synced_at)
+              @order_qty, @reported_good, @remain_qty, @order_date, @due_date, @current_machine, 'waiting', @block_reason, @synced_at)
       ON CONFLICT(order_no, po_no) DO UPDATE SET
         part_no=excluded.part_no, part_no7=excluded.part_no7, part_name=excluded.part_name,
         material=excluded.material, finishing=excluded.finishing, drawing_no=excluded.drawing_no,
         order_qty=excluded.order_qty, reported_good=excluded.reported_good, remain_qty=excluded.remain_qty,
-        order_date=excluded.order_date, current_machine=excluded.current_machine,
+        order_date=excluded.order_date, due_date=excluded.due_date, current_machine=excluded.current_machine,
         block_reason=excluded.block_reason, synced_at=excluded.synced_at
     `);
 
@@ -303,6 +309,7 @@ export function syncPool() {
         reported_good: reported,
         remain_qty: remain,
         order_date: o.order_date || null,
+        due_date: dueInfo.map.get(`${o.np_order_no}|${o.line_no ?? ''}`) || null,
         current_machine: (() => {
           const list = machineOfOrder.get(o.np_order_no) || [];
           return (list.find((x) => x.part7 && x.part7 === p7) || {}).serial || null;
@@ -328,12 +335,14 @@ export function syncPool() {
 
   const res = run();
   log('pool', 'parts.db', res.total, res.ok, res.blocked,
-    `新增 ${res.added} / 更新 ${res.updated} / 移出 ${res.stale}；` + JSON.stringify(res.reasons));
+    `新增 ${res.added} / 更新 ${res.updated} / 移出 ${res.stale}；交期 ${dueInfo.withDue}/${dueInfo.total}`
+    + (dueInfo.field ? `（字段 ${dueInfo.field}）` : '（接口未提供交期字段）')
+    + '；' + JSON.stringify(res.reasons));
   return res;
 }
 
 export async function syncAll() {
-  return { machines: await syncMachines(), craft: syncCraft(), pool: syncPool() };
+  return { machines: await syncMachines(), craft: syncCraft(), pool: await syncPool() };
 }
 
 function log(kind, source, total, ok, failed, detail) {

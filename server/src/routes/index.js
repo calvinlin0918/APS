@@ -4,6 +4,7 @@ import * as src from '../source/conn.js';
 import { syncAll, syncMachines, syncCraft, syncPool } from '../services/sync.js';
 import { partNo7 } from '../services/normalize.js';
 import { runSchedule } from '../services/engine.js';
+import { resolveDues, applyDuesToPool, readOrderDue } from '../services/due.js';
 
 export const api = Router();
 
@@ -140,7 +141,7 @@ api.post('/sync', async (req, res) => {
     const out = kind === 'all' ? await syncAll()
       : kind === 'machines' ? { machines: await syncMachines() }
         : kind === 'craft' ? { craft: syncCraft() }
-          : { pool: syncPool() };
+          : { pool: await syncPool() };
     res.json({ ok: true, kind, out });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -174,3 +175,22 @@ api.get('/schedule/:id', (req, res) => {
     machines: db.prepare('SELECT serial_no, alias, machine_func FROM aps_machine WHERE in_service = 1 ORDER BY sort_order').all(),
   });
 });
+
+// ---------- 交期（受控资料库 → 生产单） ----------
+api.post('/due/resolve', async (req, res) => {
+  try {
+    const rows = db.prepare('SELECT DISTINCT order_no FROM aps_pool').all();
+    const out = await resolveDues(db, rows.map((r) => r.order_no), req.body?.by || 'system');
+    const filled = applyDuesToPool(db);
+    res.json({ ok: true, ...out, pool_filled: filled });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+api.get('/due/:orderNo', async (req, res) => {
+  try { res.json(await readOrderDue(req.params.orderNo)); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+api.get('/dues', (req, res) => res.json(db.prepare('SELECT * FROM aps_order_due ORDER BY order_no').all()));
